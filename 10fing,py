@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+
+from evdev import InputDevice, ecodes
+import subprocess
+import random
+import os
+import time
+import shutil
+
+# ---------------- CONFIG ----------------
+DEVICE = "/dev/input/event4"
+AUDIO_DIR = "/home/user/spank-audio"   # IMPORTANT: not ~ (avoid sudo/root issues)
+COOLDOWN = 2.0  # seconds
+# ---------------------------------------
+
+# check ffplay exists
+print("ffplay =", shutil.which("ffplay"))
+
+# load sounds
+sounds = [
+    os.path.join(AUDIO_DIR, f)
+    for f in os.listdir(AUDIO_DIR)
+    if f.endswith((".mp3", ".wav"))
+]
+
+if not sounds:
+    print("No audio files found in:", AUDIO_DIR)
+    exit(1)
+
+print(f"Loaded {len(sounds)} sounds")
+print("Waiting for 10 fingers...")
+
+dev = InputDevice(DEVICE)
+
+active_slots = set()
+current_slot = 0
+
+triggered = False
+last_trigger_time = 0
+
+
+def play_sound():
+    sound = random.choice(sounds)
+    print("PLAY:", sound)
+
+    subprocess.Popen(
+        ["ffplay", "-nodisp", "-autoexit", sound]
+    )
+
+
+for event in dev.read_loop():
+
+    if event.type == ecodes.EV_ABS:
+
+        if event.code == ecodes.ABS_MT_SLOT:
+            current_slot = event.value
+
+        elif event.code == ecodes.ABS_MT_TRACKING_ID:
+
+            if event.value == -1:
+                active_slots.discard(current_slot)
+            else:
+                active_slots.add(current_slot)
+
+            n = len(active_slots)
+
+            now = time.time()
+
+            if n >= 10:
+                if (not triggered) and (now - last_trigger_time > COOLDOWN):
+                    print(f"TEN FINGERS DETECTED ({n})")
+                    play_sound()
+                    triggered = True
+                    last_trigger_time = now
+
+            else:
+                triggered = False
